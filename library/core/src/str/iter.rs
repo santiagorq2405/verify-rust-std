@@ -255,7 +255,7 @@ impl<'a> Iterator for CharIndices<'a> {
 impl<'a> DoubleEndedIterator for CharIndices<'a> {
     #[inline]
     #[cfg_attr(flux, flux::spec(
-        fn(self: &mut CharIndices[@c]) -> Option<(usize[c.front + n.l], char)>
+        fn(self: &mut CharIndices[@c]) -> Option<(usize[c.front + n.l], char)>[0 < c.l]
         ensures self: CharIndices[#n], n.b == c.b && n.o == c.o && n.front == c.front && 0 <= n.l
             && (0 < c.l => n.l < c.l) && (c.l <= 0 => n.l == c.l)
             && win_bnd(c.b, c.o, c.l, n.l)

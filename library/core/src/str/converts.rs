@@ -207,6 +207,8 @@ pub const unsafe fn from_utf8_unchecked(v: &[u8]) -> &str {
 #[stable(feature = "str_mut_extras", since = "1.20.0")]
 #[rustc_const_stable(feature = "const_str_from_utf8_unchecked_mut", since = "1.83.0")]
 #[rustc_diagnostic_item = "str_from_utf8_unchecked_mut"]
+#[cfg_attr(flux, flux::spec(fn(v: &mut [u8][@n]) -> &mut str{s: str_len(s) == n}))]
+#[cfg_attr(flux, flux::trusted(reason = "model of str: a str has the length of its bytes"))]
 pub const unsafe fn from_utf8_unchecked_mut(v: &mut [u8]) -> &mut str {
     // SAFETY: the caller must guarantee that the bytes `v`
     // are valid UTF-8, thus the cast to `*mut str` is safe.
@@ -254,3 +256,9 @@ pub const unsafe fn from_raw_parts_mut<'a>(ptr: *mut u8, len: usize) -> &'a mut 
     // SAFETY: the caller must uphold the safety contract for `from_raw_parts_mut`.
     unsafe { &mut *ptr::from_raw_parts_mut(ptr, len) }
 }
+
+#[cfg(flux)]
+#[flux::defs {
+    use crate::flux_info::str_len;
+}]
+const _: () = ();

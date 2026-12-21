@@ -664,6 +664,7 @@ impl char {
     #[rustc_const_stable(feature = "const_char_len_utf", since = "1.52.0")]
     #[inline]
     #[must_use]
+    #[cfg_attr(flux, flux::spec(fn(self: char[@c]) -> usize[char_len_utf8(c)]))]
     pub const fn len_utf8(self) -> usize {
         len_utf8(self as u32)
     }
@@ -733,6 +734,7 @@ impl char {
     #[stable(feature = "unicode_encode_char", since = "1.15.0")]
     #[rustc_const_stable(feature = "const_char_encode_utf8", since = "1.83.0")]
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(self: char[@c], dst: &mut [u8]) -> &mut str{s: str_len(s) == char_len_utf8(c)}))]
     pub const fn encode_utf8(self, dst: &mut [u8]) -> &mut str {
         // SAFETY: `char` is not a surrogate, so this is valid UTF-8.
         unsafe { from_utf8_unchecked_mut(encode_utf8_raw(self as u32, dst)) }
@@ -2546,6 +2548,7 @@ impl EscapeDebugExtArgs {
 
 #[inline]
 #[must_use]
+#[cfg_attr(flux, flux::spec(fn(code: u32[@n]) -> usize[code_len_utf8(n)]))]
 const fn len_utf8(code: u32) -> usize {
     match code {
         ..MAX_ONE_B => 1,
@@ -2577,6 +2580,13 @@ const fn len_utf16(code: u32) -> usize {
 #[unstable(feature = "char_internals", reason = "exposed only for libstd", issue = "none")]
 #[doc(hidden)]
 #[inline]
+#[cfg_attr(flux, flux::spec(fn(code: u32[@n], dst: &mut [u8]) -> &mut [u8][code_len_utf8(n)]))]
+#[cfg_attr(
+    flux,
+    flux::trusted(
+        reason = "`const_panic!` expands to `const_eval_select`, which Flux does not support; the result is `from_raw_parts_mut(_, len_utf8(code))`"
+    )
+)]
 pub const fn encode_utf8_raw(code: u32, dst: &mut [u8]) -> &mut [u8] {
     let len = len_utf8(code);
     if dst.len() < len {
@@ -2614,6 +2624,12 @@ pub const fn encode_utf8_raw(code: u32, dst: &mut [u8]) -> &mut [u8] {
 #[unstable(feature = "char_internals", reason = "exposed only for libstd", issue = "none")]
 #[doc(hidden)]
 #[inline]
+#[cfg_attr(
+    flux,
+    flux::trusted(
+        reason = "writes through a raw pointer, which Flux does not model; no contract is claimed"
+    )
+)]
 pub const unsafe fn encode_utf8_raw_unchecked(code: u32, dst: *mut u8) {
     let len = len_utf8(code);
     // SAFETY: The caller must guarantee that the buffer pointed to by `dst`
@@ -2711,3 +2727,9 @@ mod verify {
         as_ascii_clone(&non_ascii);
     }
 }
+
+#[cfg(flux)]
+#[flux::defs {
+    use crate::flux_info::{char_len_utf8, code_len_utf8, str_len};
+}]
+const _: () = ();

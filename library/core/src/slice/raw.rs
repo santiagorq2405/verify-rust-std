@@ -190,6 +190,13 @@ pub const unsafe fn from_raw_parts<'a, T>(data: *const T, len: usize) -> &'a [T]
 #[cfg_attr(rapx, rapx::requires(Alias(data)))]
 #[cfg_attr(rapx, rapx::requires(Align(data, T)))]
 #[cfg_attr(rapx, rapx::requires(ValidNum(size_of(T) * len <= isize::MAX)))]
+#[cfg_attr(flux, flux::spec(fn(data: *mut T, len: usize) -> &mut [T][len]))]
+#[cfg_attr(
+    flux,
+    flux::trusted(
+        reason = "Challenge 20, assumption 1 (slice module): the returned slice has length len"
+    )
+)]
 pub const unsafe fn from_raw_parts_mut<'a, T>(data: *mut T, len: usize) -> &'a mut [T] {
     // SAFETY: the caller must uphold the safety contract for `from_raw_parts_mut`.
     unsafe {

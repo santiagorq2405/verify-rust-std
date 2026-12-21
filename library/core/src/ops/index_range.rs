@@ -15,8 +15,11 @@ use crate::ub_checks;
 ///  which takes extra checks compared to only handling the canonical form.)
 #[derive(Debug)]
 #[derive_const(Clone, Eq, PartialEq)]
+#[cfg_attr(flux, flux::refined_by(start: int, end: int))]
 pub(crate) struct IndexRange {
+    #[cfg_attr(flux, flux::field(usize[start]))]
     start: usize,
+    #[cfg_attr(flux, flux::field(usize[end]))]
     end: usize,
 }
 

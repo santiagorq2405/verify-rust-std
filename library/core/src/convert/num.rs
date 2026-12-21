@@ -173,7 +173,7 @@ impl_from!(u8 => u16, #[stable(feature = "lossless_int_conv", since = "1.5.0")])
 impl_from!(u8 => u32, #[stable(feature = "lossless_int_conv", since = "1.5.0")]);
 impl_from!(u8 => u64, #[stable(feature = "lossless_int_conv", since = "1.5.0")]);
 impl_from!(u8 => u128, #[stable(feature = "i128", since = "1.26.0")]);
-impl_from!(u8 => usize, #[stable(feature = "lossless_int_conv", since = "1.5.0")]);
+impl_from!(u8 => usize, #[stable(feature = "lossless_int_conv", since = "1.5.0")], #[cfg_attr(flux, flux::assoc(fn from_val(s: int, out: int) -> bool { out == s }))]);
 impl_from!(u16 => u32, #[stable(feature = "lossless_int_conv", since = "1.5.0")]);
 impl_from!(u16 => u64, #[stable(feature = "lossless_int_conv", since = "1.5.0")]);
 impl_from!(u16 => u128, #[stable(feature = "i128", since = "1.26.0")]);
@@ -384,6 +384,7 @@ macro_rules! impl_try_from_upper_bounded {
     ($source:ty => $($target:ty),+) => {$(
         #[stable(feature = "try_from", since = "1.34.0")]
         #[rustc_const_unstable(feature = "const_convert", issue = "143773")]
+        #[cfg_attr(flux, flux::assoc(fn try_from_val(s: int, out: int) -> bool { out == s }))]
         const impl TryFrom<$source> for $target {
             type Error = TryFromIntError;
 
@@ -391,6 +392,7 @@ macro_rules! impl_try_from_upper_bounded {
             /// number type. This returns an error if the source value
             #[doc = concat!("is greater than [`", stringify!($target), "::MAX`].")]
             #[inline]
+            #[cfg_attr(flux, flux::spec(fn(u: $source[@s]) -> Result<Self{v: v == s}, Self::Error>))]
             fn try_from(u: $source) -> Result<Self, Self::Error> {
                 if u > (Self::MAX as $source) {
                     Err(TryFromIntError(IntErrorKind::PosOverflow))

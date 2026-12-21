@@ -664,6 +664,7 @@ impl char {
     #[rustc_const_stable(feature = "const_char_len_utf", since = "1.52.0")]
     #[inline]
     #[must_use]
+    #[cfg_attr(flux, flux::spec(fn(self: char[@c]) -> usize[char_len_utf8(c)]))]
     pub const fn len_utf8(self) -> usize {
         len_utf8(self as u32)
     }
@@ -733,6 +734,13 @@ impl char {
     #[stable(feature = "unicode_encode_char", since = "1.15.0")]
     #[rustc_const_stable(feature = "const_char_encode_utf8", since = "1.83.0")]
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(self: char[@c], dst: &mut [u8]) -> &mut str{s: str_len(s) == char_len_utf8(c)}))]
+    #[cfg_attr(
+        flux,
+        flux::trusted(
+            reason = "writes through a raw pointer; the Kani harness `check_flux_recheck_match_returns` checks the length and the bytes for every char"
+        )
+    )]
     pub const fn encode_utf8(self, dst: &mut [u8]) -> &mut str {
         // SAFETY: `char` is not a surrogate, so this is valid UTF-8.
         unsafe { from_utf8_unchecked_mut(encode_utf8_raw(self as u32, dst)) }
@@ -2546,6 +2554,7 @@ impl EscapeDebugExtArgs {
 
 #[inline]
 #[must_use]
+#[cfg_attr(flux, flux::spec(fn(code: u32[@n]) -> usize[code_len_utf8(n)]))]
 const fn len_utf8(code: u32) -> usize {
     match code {
         ..MAX_ONE_B => 1,
@@ -2711,3 +2720,9 @@ mod verify {
         as_ascii_clone(&non_ascii);
     }
 }
+
+#[cfg(flux)]
+#[flux::defs {
+    use crate::flux_info::{char_len_utf8, code_len_utf8, str_len};
+}]
+const _: () = ();

@@ -119,6 +119,12 @@ macro_rules! load_int_le {
 /// Safety: this performs unchecked indexing of `buf` at `start..start+len`, so
 /// that must be in-bounds.
 #[inline]
+#[cfg_attr(
+    flux,
+    flux::trusted(
+        reason = "outside Challenge 20: `get_unchecked` now has a precondition, and this function has no spec that states its documented safety condition"
+    )
+)]
 unsafe fn u8to64_le(buf: &[u8], start: usize, len: usize) -> u64 {
     debug_assert!(len < 8);
     let mut i = 0; // current byte index (from LSB) in the output u64

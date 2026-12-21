@@ -122,6 +122,9 @@ pub unsafe trait Pattern: Sized {
     /// - The returned searcher must search the provided `haystack`.
     ///   In particular, [`Searcher::haystack()`] must return the
     ///   same string slice passed to this method.
+    #[cfg_attr(flux, flux::spec(
+        fn(self: Self, haystack: &str[@h]) -> Self::Searcher{s: <Self::Searcher as Searcher>::inv(s) && <Self::Searcher as Searcher>::haystack_of(s) == h && <Self::Searcher as Searcher>::front(s) == 0 && <Self::Searcher as Searcher>::back(s) == str_len(h)}
+    ))]
     fn into_searcher(self, haystack: &str) -> Self::Searcher<'_>;
 
     /// Checks whether the pattern matches anywhere in the haystack
@@ -203,18 +206,22 @@ pub enum Utf8Pattern<'a> {
 
 /// Result of calling [`Searcher::next()`] or [`ReverseSearcher::next_back()`].
 #[derive(Copy, Clone, Eq, PartialEq, Debug)]
+#[cfg_attr(flux, flux::refined_by(tag: int, a: int, b: int))]
 pub enum SearchStep {
     /// Expresses that a match of the pattern has been found at
     /// `haystack[a..b]`.
+    #[cfg_attr(flux, flux::variant((usize[@a], usize[@b]) -> SearchStep[1, a, b]))]
     Match(usize, usize),
     /// Expresses that `haystack[a..b]` has been rejected as a possible match
     /// of the pattern.
     ///
     /// Note that there might be more than one `Reject` between two `Match`es,
     /// there is no requirement for them to be combined into one.
+    #[cfg_attr(flux, flux::variant((usize[@a], usize[@b]) -> SearchStep[2, a, b]))]
     Reject(usize, usize),
     /// Expresses that every byte of the haystack has been visited, ending
     /// the iteration.
+    #[cfg_attr(flux, flux::variant(SearchStep[0, 0, 0]))]
     Done,
 }
 
@@ -231,12 +238,21 @@ pub enum SearchStep {
 /// Implementers must ensure that all trait functions abide by the
 /// guarantees documented in the `# Guarantees` sections. The provided
 /// methods automatically satisfy their guarantees.
+// Flux contract (Challenge 20). `inv` is the part of the type invariant C that is not already an invariant of the
+// struct. `front` and `back` are the cursors: the range of every step contains the cursor that the step moved.
+// `exhausted` holds after `Done`: for the char searchers, the cursors met, so every byte has been visited.
+#[cfg_attr(flux, flux::assoc(fn haystack_of(s: Self) -> str))]
+#[cfg_attr(flux, flux::assoc(fn front(s: Self) -> int))]
+#[cfg_attr(flux, flux::assoc(fn back(s: Self) -> int))]
+#[cfg_attr(flux, flux::assoc(fn inv(s: Self) -> bool))]
+#[cfg_attr(flux, flux::assoc(fn exhausted(s: Self) -> bool))]
 pub unsafe trait Searcher<'a> {
     /// Getter for the underlying string to be searched in
     ///
     /// # Guarantees
     ///
     /// Will always return the same [`&str`][str].
+    #[cfg_attr(flux, flux::spec(fn(&Self[@s]) -> &str[<Self as Searcher>::haystack_of(s)]))]
     fn haystack(&self) -> &'a str;
 
     /// Performs the next search step starting from the front.
@@ -263,6 +279,12 @@ pub unsafe trait Searcher<'a> {
     /// As an example, the pattern `"aaa"` and the haystack `"cbaaaaab"`
     /// might produce the stream
     /// `[Reject(0, 1), Reject(1, 2), Match(2, 5), Reject(5, 8)]`
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), <Self as Searcher>::exhausted(new), r)}
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+    ))]
     fn next(&mut self) -> SearchStep;
 
     /// Finds the next [`Match`][SearchStep::Match] result. See [`next()`][Searcher::next].
@@ -279,6 +301,13 @@ pub unsafe trait Searcher<'a> {
     /// `(start_match, end_match)`, where start_match is the index of where
     /// the match begins, and end_match is the index after the end of the match.
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> Option<(usize{a: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), a)}, usize{b: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(new), b)})>
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+    ))]
+    #[cfg_attr(flux, flux::opts(scrape_quals = true))]
     fn next_match(&mut self) -> Option<(usize, usize)> {
         loop {
             match self.next() {
@@ -302,6 +331,13 @@ pub unsafe trait Searcher<'a> {
     /// Unlike [`next()`][Searcher::next], there is no guarantee that the returned ranges
     /// of this and [`next_match`][Searcher::next_match] will overlap.
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> Option<(usize{a: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), a)}, usize{b: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(new), b)})>
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+    ))]
+    #[cfg_attr(flux, flux::opts(scrape_quals = true))]
     fn next_reject(&mut self) -> Option<(usize, usize)> {
         loop {
             match self.next() {
@@ -354,6 +390,12 @@ pub unsafe trait ReverseSearcher<'a>: Searcher<'a> {
     /// As an example, the pattern `"aaa"` and the haystack `"cbaaaaab"`
     /// might produce the stream
     /// `[Reject(7, 8), Match(4, 7), Reject(1, 4), Reject(0, 1)]`.
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), <Self as Searcher>::exhausted(new), r)}
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+    ))]
     fn next_back(&mut self) -> SearchStep;
 
     /// Finds the next [`Match`][SearchStep::Match] result. See [`next_back()`][ReverseSearcher::next_back].
@@ -365,6 +407,13 @@ pub unsafe trait ReverseSearcher<'a>: Searcher<'a> {
     /// - Matched ranges must be returned in forward order, without revisiting
     ///   previously consumed portions of the haystack.
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> Option<(usize{a: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), a)}, usize{b: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), b)})>
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+    ))]
+    #[cfg_attr(flux, flux::opts(scrape_quals = true))]
     fn next_match_back(&mut self) -> Option<(usize, usize)> {
         loop {
             match self.next_back() {
@@ -384,6 +433,13 @@ pub unsafe trait ReverseSearcher<'a>: Searcher<'a> {
     /// - Matched ranges must be returned in forward order, without revisiting
     ///   previously consumed portions of the haystack.
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> Option<(usize{a: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), a)}, usize{b: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), b)})>
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+    ))]
+    #[cfg_attr(flux, flux::opts(scrape_quals = true))]
     fn next_reject_back(&mut self) -> Option<(usize, usize)> {
         loop {
             match self.next_back() {
@@ -424,7 +480,16 @@ pub trait DoubleEndedSearcher<'a>: ReverseSearcher<'a> {}
 
 /// Associated type for `<char as Pattern>::Searcher<'a>`.
 #[derive(Clone, Debug)]
+// Type invariant C: the cursors are ordered and in bounds and `utf8_size` is right (below), both cursors are on char
+// boundaries (`inv` of the `Searcher` impl), and `utf8_encoded[..utf8_size]` is the encoding of `needle` (under
+// `cfg(flux)`, the type of that field says it: see `flux_needle::EncodedNeedle`).
+#[cfg_attr(flux, flux::refined_by(h: str, finger: int, finger_back: int, needle: char, size: int))]
+#[cfg_attr(flux, flux::invariant(
+    0 <= finger && finger <= finger_back && finger_back <= str_len(h) && str_len(h) <= isize::MAX
+    && size == char_len_utf8(needle)
+))]
 pub struct CharSearcher<'a> {
+    #[cfg_attr(flux, flux::field(&str[h]))]
     haystack: &'a str,
     // safety invariant: `finger`/`finger_back` must be a valid utf8 byte index of `haystack`
     // This invariant can be broken *within* next_match and next_match_back, however
@@ -433,34 +498,55 @@ pub struct CharSearcher<'a> {
     /// Imagine that it exists before the byte at its index, i.e.
     /// `haystack[finger]` is the first byte of the slice we must inspect during
     /// forward searching
+    #[cfg_attr(flux, flux::field(usize[finger]))]
     finger: usize,
     /// `finger_back` is the current byte index of the reverse search.
     /// Imagine that it exists after the byte at its index, i.e.
     /// haystack[finger_back - 1] is the last byte of the slice we must inspect during
     /// forward searching (and thus the first byte to be inspected when calling next_back()).
+    #[cfg_attr(flux, flux::field(usize[finger_back]))]
     finger_back: usize,
     /// The character being searched for
+    #[cfg_attr(flux, flux::field(char[needle]))]
     needle: char,
 
     // safety invariant: `utf8_size` must be less than 5
     /// The number of bytes `needle` takes up when encoded in utf8.
+    #[cfg_attr(flux, flux::field(u8[size]))]
     utf8_size: u8,
     /// A utf8 encoded copy of the `needle`
+    #[cfg(not(flux))]
     utf8_encoded: [u8; 4],
+    #[cfg(flux)]
+    #[flux::field(flux_needle::EncodedNeedle[needle])]
+    utf8_encoded: flux_needle::EncodedNeedle,
 }
 
 impl CharSearcher<'_> {
+    #[cfg_attr(flux, flux::spec(fn(&CharSearcher[@s]) -> usize[s.size]))]
     fn utf8_size(&self) -> usize {
         self.utf8_size.into()
     }
 }
 
+#[cfg_attr(flux, flux::assoc(fn haystack_of(s: CharSearcher) -> str { s.h }))]
+#[cfg_attr(flux, flux::assoc(fn front(s: CharSearcher) -> int { s.finger }))]
+#[cfg_attr(flux, flux::assoc(fn back(s: CharSearcher) -> int { s.finger_back }))]
+#[cfg_attr(flux, flux::assoc(fn exhausted(s: CharSearcher) -> bool { s.finger == s.finger_back }))]
+#[cfg_attr(flux, flux::assoc(fn inv(s: CharSearcher) -> bool { str_is_char_boundary(s.h, s.finger) && str_is_char_boundary(s.h, s.finger_back) }))]
 unsafe impl<'a> Searcher<'a> for CharSearcher<'a> {
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(&Self[@s]) -> &str[<Self as Searcher>::haystack_of(s)]))]
     fn haystack(&self) -> &'a str {
         self.haystack
     }
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), <Self as Searcher>::exhausted(new), r)}
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+    ))]
     fn next(&mut self) -> SearchStep {
         let old_finger = self.finger;
         // SAFETY: 1-4 guarantee safety of `get_unchecked`
@@ -488,6 +574,13 @@ unsafe impl<'a> Searcher<'a> for CharSearcher<'a> {
         }
     }
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> Option<(usize{a: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), a)}, usize{b: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(new), b)})>
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+    ))]
+    #[cfg_attr(flux, flux::qualifiers(SameStr, LeStrLen, CharBnd))]
     fn next_match(&mut self) -> Option<(usize, usize)> {
         loop {
             // get the haystack after the last character found
@@ -518,6 +611,8 @@ unsafe impl<'a> Searcher<'a> for CharSearcher<'a> {
                     let found_char = self.finger - self.utf8_size();
                     if let Some(slice) = self.haystack.as_bytes().get(found_char..self.finger) {
                         if slice == &self.utf8_encoded[0..self.utf8_size()] {
+                            #[cfg(flux)]
+                            flux_recheck_match(self.haystack, found_char, self.needle);
                             return Some((found_char, self.finger));
                         }
                     }
@@ -535,6 +630,12 @@ unsafe impl<'a> Searcher<'a> for CharSearcher<'a> {
 
 unsafe impl<'a> ReverseSearcher<'a> for CharSearcher<'a> {
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), <Self as Searcher>::exhausted(new), r)}
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+    ))]
     fn next_back(&mut self) -> SearchStep {
         let old_finger = self.finger_back;
         // SAFETY: see the comment for next() above
@@ -555,6 +656,13 @@ unsafe impl<'a> ReverseSearcher<'a> for CharSearcher<'a> {
         }
     }
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> Option<(usize{a: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), a)}, usize{b: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), b)})>
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+    ))]
+    #[cfg_attr(flux, flux::qualifiers(SameStr, LeStrLen, CharBnd))]
     fn next_match_back(&mut self) -> Option<(usize, usize)> {
         let haystack = self.haystack.as_bytes();
         loop {
@@ -578,6 +686,8 @@ unsafe impl<'a> ReverseSearcher<'a> for CharSearcher<'a> {
                     let found_char = index - shift;
                     if let Some(slice) = haystack.get(found_char..(found_char + self.utf8_size())) {
                         if slice == &self.utf8_encoded[0..self.utf8_size()] {
+                            #[cfg(flux)]
+                            flux_recheck_match(self.haystack, found_char, self.needle);
                             // move finger to before the character found (i.e., at its start index)
                             self.finger_back = found_char;
                             return Some((self.finger_back, self.finger_back + self.utf8_size()));
@@ -620,6 +730,9 @@ unsafe impl Pattern for char {
     type Searcher<'a> = CharSearcher<'a>;
 
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: Self, haystack: &str[@h]) -> Self::Searcher{s: <Self::Searcher as Searcher>::inv(s) && <Self::Searcher as Searcher>::haystack_of(s) == h && <Self::Searcher as Searcher>::front(s) == 0 && <Self::Searcher as Searcher>::back(s) == str_len(h)}
+    ))]
     fn into_searcher<'a>(self, haystack: &'a str) -> Self::Searcher<'a> {
         let mut utf8_encoded = [0; char::MAX_LEN_UTF8];
         let utf8_size = self
@@ -627,6 +740,8 @@ unsafe impl Pattern for char {
             .len()
             .try_into()
             .expect("char len should be less than 255");
+        #[cfg(flux)]
+        let utf8_encoded = flux_needle::EncodedNeedle::new(self, utf8_encoded);
 
         CharSearcher {
             haystack,
@@ -715,6 +830,13 @@ impl<const N: usize> MultiCharEq for &[char; N] {
 
 impl MultiCharEq for &[char] {
     #[inline]
+    // Neither the trait method nor this one has a spec, so nothing is assumed about the result.
+    #[cfg_attr(
+        flux,
+        flux::trusted_impl(
+            reason = "Flux cannot relate the default signatures at the unsized type `&[char]`"
+        )
+    )]
     fn matches(&mut self, c: char) -> bool {
         self.contains(&c)
     }
@@ -723,9 +845,16 @@ impl MultiCharEq for &[char] {
 struct MultiCharEqPattern<C: MultiCharEq>(C);
 
 #[derive(Clone, Debug)]
+// Type invariant C: `char_indices` is the window `[front, front + rem)` of the haystack, and both ends are boundaries.
+#[cfg_attr(flux, flux::refined_by(h: str, front: int, rem: int))]
+#[cfg_attr(flux, flux::invariant(
+    0 <= rem && str_is_char_boundary(h, front) && str_is_char_boundary(h, front + rem)
+))]
 struct MultiCharEqSearcher<'a, C: MultiCharEq> {
     char_eq: C,
+    #[cfg_attr(flux, flux::field(&str[h]))]
     haystack: &'a str,
+    #[cfg_attr(flux, flux::field(super::CharIndices[front, str_base(h), str_off(h) + front, rem]))]
     char_indices: super::CharIndices<'a>,
 }
 
@@ -733,18 +862,31 @@ unsafe impl<C: MultiCharEq> Pattern for MultiCharEqPattern<C> {
     type Searcher<'a> = MultiCharEqSearcher<'a, C>;
 
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(self: Self, haystack: &str[@h]) -> MultiCharEqSearcher<C>{s: s.h == h && s.front == 0 && s.rem == str_len(h)}))]
     fn into_searcher(self, haystack: &str) -> MultiCharEqSearcher<'_, C> {
         MultiCharEqSearcher { haystack, char_eq: self.0, char_indices: haystack.char_indices() }
     }
 }
 
+#[cfg_attr(flux, flux::assoc(fn haystack_of(s: MultiCharEqSearcher) -> str { s.h }))]
+#[cfg_attr(flux, flux::assoc(fn front(s: MultiCharEqSearcher) -> int { s.front }))]
+#[cfg_attr(flux, flux::assoc(fn back(s: MultiCharEqSearcher) -> int { s.front + s.rem }))]
+#[cfg_attr(flux, flux::assoc(fn exhausted(s: MultiCharEqSearcher) -> bool { s.rem == 0 }))]
+#[cfg_attr(flux, flux::assoc(fn inv(s: MultiCharEqSearcher) -> bool { true }))]
 unsafe impl<'a, C: MultiCharEq> Searcher<'a> for MultiCharEqSearcher<'a, C> {
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(&Self[@s]) -> &str[<Self as Searcher>::haystack_of(s)]))]
     fn haystack(&self) -> &'a str {
         self.haystack
     }
 
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), <Self as Searcher>::exhausted(new), r)}
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+    ))]
     fn next(&mut self) -> SearchStep {
         let s = &mut self.char_indices;
         // Compare lengths of the internal byte slice iterator
@@ -765,6 +907,12 @@ unsafe impl<'a, C: MultiCharEq> Searcher<'a> for MultiCharEqSearcher<'a, C> {
 
 unsafe impl<'a, C: MultiCharEq> ReverseSearcher<'a> for MultiCharEqSearcher<'a, C> {
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), <Self as Searcher>::exhausted(new), r)}
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+    ))]
     fn next_back(&mut self) -> SearchStep {
         let s = &mut self.char_indices;
         // Compare lengths of the internal byte slice iterator
@@ -792,7 +940,10 @@ macro_rules! pattern_methods {
         type Searcher<$a> = $t;
 
         #[inline]
-        fn into_searcher<$a>(self, haystack: &$a str) -> $t {
+        #[cfg_attr(flux, flux::spec(
+            fn(self: Self, haystack: &str[@h]) -> Self::Searcher{s: <Self::Searcher as Searcher>::inv(s) && <Self::Searcher as Searcher>::haystack_of(s) == h && <Self::Searcher as Searcher>::front(s) == 0 && <Self::Searcher as Searcher>::back(s) == str_len(h)}
+        ))]
+        fn into_searcher<$a>(self, haystack: &$a str) -> Self::Searcher<$a> {
             ($smap)(($pmap)(self).into_searcher(haystack))
         }
 
@@ -832,48 +983,97 @@ macro_rules! pattern_methods {
 macro_rules! searcher_methods {
     (forward) => {
         #[inline]
+        #[cfg_attr(flux, flux::spec(fn(&Self[@s]) -> &str[<Self as Searcher>::haystack_of(s)]))]
         fn haystack(&self) -> &'a str {
             self.0.haystack()
         }
         #[inline]
+        #[cfg_attr(flux, flux::spec(
+            fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), <Self as Searcher>::exhausted(new), r)}
+            requires <Self as Searcher>::inv(old)
+            ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+                && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+        ))]
         fn next(&mut self) -> SearchStep {
             self.0.next()
         }
         #[inline]
+        #[cfg_attr(flux, flux::spec(
+            fn(self: &mut Self[@old]) -> Option<(usize{a: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), a)}, usize{b: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(new), b)})>
+            requires <Self as Searcher>::inv(old)
+            ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+                && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+        ))]
         fn next_match(&mut self) -> Option<(usize, usize)> {
             self.0.next_match()
         }
         #[inline]
+        #[cfg_attr(flux, flux::spec(
+            fn(self: &mut Self[@old]) -> Option<(usize{a: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), a)}, usize{b: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(new), b)})>
+            requires <Self as Searcher>::inv(old)
+            ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+                && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+        ))]
         fn next_reject(&mut self) -> Option<(usize, usize)> {
             self.0.next_reject()
         }
     };
     (reverse) => {
         #[inline]
+        #[cfg_attr(flux, flux::spec(
+            fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), <Self as Searcher>::exhausted(new), r)}
+            requires <Self as Searcher>::inv(old)
+            ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+                && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+        ))]
         fn next_back(&mut self) -> SearchStep {
             self.0.next_back()
         }
         #[inline]
+        #[cfg_attr(flux, flux::spec(
+            fn(self: &mut Self[@old]) -> Option<(usize{a: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), a)}, usize{b: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), b)})>
+            requires <Self as Searcher>::inv(old)
+            ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+                && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+        ))]
         fn next_match_back(&mut self) -> Option<(usize, usize)> {
             self.0.next_match_back()
         }
         #[inline]
+        #[cfg_attr(flux, flux::spec(
+            fn(self: &mut Self[@old]) -> Option<(usize{a: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), a)}, usize{b: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), b)})>
+            requires <Self as Searcher>::inv(old)
+            ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+                && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+        ))]
         fn next_reject_back(&mut self) -> Option<(usize, usize)> {
             self.0.next_reject_back()
         }
     };
 }
 
+// Flux does not normalize a projection in the type of a field when it folds the struct, so under `cfg(flux)` the
+// field of the four wrappers below is written as the type the projection stands for (rustc checks they are the same:
+// `into_searcher` builds the wrapper from a value of the projection type).
+
 /// Associated type for `<[char; N] as Pattern>::Searcher<'a>`.
 #[derive(Clone, Debug)]
+#[cfg_attr(flux, flux::refined_by(s: MultiCharEqSearcher))]
 pub struct CharArraySearcher<'a, const N: usize>(
-    <MultiCharEqPattern<[char; N]> as Pattern>::Searcher<'a>,
+    #[cfg(not(flux))] <MultiCharEqPattern<[char; N]> as Pattern>::Searcher<'a>,
+    #[cfg(flux)]
+    #[flux::field(MultiCharEqSearcher<[char; N]>[s])]
+    MultiCharEqSearcher<'a, [char; N]>,
 );
 
 /// Associated type for `<&[char; N] as Pattern>::Searcher<'a>`.
 #[derive(Clone, Debug)]
+#[cfg_attr(flux, flux::refined_by(s: MultiCharEqSearcher))]
 pub struct CharArrayRefSearcher<'a, 'b, const N: usize>(
-    <MultiCharEqPattern<&'b [char; N]> as Pattern>::Searcher<'a>,
+    #[cfg(not(flux))] <MultiCharEqPattern<&'b [char; N]> as Pattern>::Searcher<'a>,
+    #[cfg(flux)]
+    #[flux::field(MultiCharEqSearcher<&[char; N]>[s])]
+    MultiCharEqSearcher<'a, &'b [char; N]>,
 );
 
 /// Searches for chars that are equal to any of the [`char`]s in the array.
@@ -888,6 +1088,11 @@ unsafe impl<const N: usize> Pattern for [char; N] {
     pattern_methods!('a, CharArraySearcher<'a, N>, MultiCharEqPattern, CharArraySearcher);
 }
 
+#[cfg_attr(flux, flux::assoc(fn haystack_of(s: CharArraySearcher) -> str { s.s.h }))]
+#[cfg_attr(flux, flux::assoc(fn front(s: CharArraySearcher) -> int { s.s.front }))]
+#[cfg_attr(flux, flux::assoc(fn back(s: CharArraySearcher) -> int { s.s.front + s.s.rem }))]
+#[cfg_attr(flux, flux::assoc(fn exhausted(s: CharArraySearcher) -> bool { s.s.rem == 0 }))]
+#[cfg_attr(flux, flux::assoc(fn inv(s: CharArraySearcher) -> bool { true }))]
 unsafe impl<'a, const N: usize> Searcher<'a> for CharArraySearcher<'a, N> {
     searcher_methods!(forward);
 }
@@ -910,6 +1115,11 @@ unsafe impl<'b, const N: usize> Pattern for &'b [char; N] {
     pattern_methods!('a, CharArrayRefSearcher<'a, 'b, N>, MultiCharEqPattern, CharArrayRefSearcher);
 }
 
+#[cfg_attr(flux, flux::assoc(fn haystack_of(s: CharArrayRefSearcher) -> str { s.s.h }))]
+#[cfg_attr(flux, flux::assoc(fn front(s: CharArrayRefSearcher) -> int { s.s.front }))]
+#[cfg_attr(flux, flux::assoc(fn back(s: CharArrayRefSearcher) -> int { s.s.front + s.s.rem }))]
+#[cfg_attr(flux, flux::assoc(fn exhausted(s: CharArrayRefSearcher) -> bool { s.s.rem == 0 }))]
+#[cfg_attr(flux, flux::assoc(fn inv(s: CharArrayRefSearcher) -> bool { true }))]
 unsafe impl<'a, 'b, const N: usize> Searcher<'a> for CharArrayRefSearcher<'a, 'b, N> {
     searcher_methods!(forward);
 }
@@ -928,8 +1138,19 @@ impl<'a, 'b, const N: usize> DoubleEndedSearcher<'a> for CharArrayRefSearcher<'a
 
 /// Associated type for `<&[char] as Pattern>::Searcher<'a>`.
 #[derive(Clone, Debug)]
-pub struct CharSliceSearcher<'a, 'b>(<MultiCharEqPattern<&'b [char]> as Pattern>::Searcher<'a>);
+#[cfg_attr(flux, flux::refined_by(s: MultiCharEqSearcher))]
+pub struct CharSliceSearcher<'a, 'b>(
+    #[cfg(not(flux))] <MultiCharEqPattern<&'b [char]> as Pattern>::Searcher<'a>,
+    #[cfg(flux)]
+    #[flux::field(MultiCharEqSearcher<&[char]>[s])]
+    MultiCharEqSearcher<'a, &'b [char]>,
+);
 
+#[cfg_attr(flux, flux::assoc(fn haystack_of(s: CharSliceSearcher) -> str { s.s.h }))]
+#[cfg_attr(flux, flux::assoc(fn front(s: CharSliceSearcher) -> int { s.s.front }))]
+#[cfg_attr(flux, flux::assoc(fn back(s: CharSliceSearcher) -> int { s.s.front + s.s.rem }))]
+#[cfg_attr(flux, flux::assoc(fn exhausted(s: CharSliceSearcher) -> bool { s.s.rem == 0 }))]
+#[cfg_attr(flux, flux::assoc(fn inv(s: CharSliceSearcher) -> bool { true }))]
 unsafe impl<'a, 'b> Searcher<'a> for CharSliceSearcher<'a, 'b> {
     searcher_methods!(forward);
 }
@@ -958,7 +1179,13 @@ unsafe impl<'b> Pattern for &'b [char] {
 
 /// Associated type for `<F as Pattern>::Searcher<'a>`.
 #[derive(Clone)]
-pub struct CharPredicateSearcher<'a, F>(<MultiCharEqPattern<F> as Pattern>::Searcher<'a>)
+#[cfg_attr(flux, flux::refined_by(s: MultiCharEqSearcher))]
+pub struct CharPredicateSearcher<'a, F>(
+    #[cfg(not(flux))] <MultiCharEqPattern<F> as Pattern>::Searcher<'a>,
+    #[cfg(flux)]
+    #[flux::field(MultiCharEqSearcher<F>[s])]
+    MultiCharEqSearcher<'a, F>,
+)
 where
     F: FnMut(char) -> bool;
 
@@ -973,6 +1200,11 @@ where
             .finish()
     }
 }
+#[cfg_attr(flux, flux::assoc(fn haystack_of(s: CharPredicateSearcher) -> str { s.s.h }))]
+#[cfg_attr(flux, flux::assoc(fn front(s: CharPredicateSearcher) -> int { s.s.front }))]
+#[cfg_attr(flux, flux::assoc(fn back(s: CharPredicateSearcher) -> int { s.s.front + s.s.rem }))]
+#[cfg_attr(flux, flux::assoc(fn exhausted(s: CharPredicateSearcher) -> bool { s.s.rem == 0 }))]
+#[cfg_attr(flux, flux::assoc(fn inv(s: CharPredicateSearcher) -> bool { true }))]
 unsafe impl<'a, F> Searcher<'a> for CharPredicateSearcher<'a, F>
 where
     F: FnMut(char) -> bool,
@@ -1010,7 +1242,11 @@ where
 
 /// Delegates to the `&str` impl.
 unsafe impl<'b, 'c> Pattern for &'c &'b str {
+    #[cfg(not(flux))]
     pattern_methods!('a, StrSearcher<'a, 'b>, |&s| s, |s| s);
+    // Flux infers no relation between the argument and the result of the closure `|s| s`
+    #[cfg(flux)]
+    pattern_methods!('a, StrSearcher<'a, 'b>, |&s| s, crate::convert::identity);
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -1031,18 +1267,27 @@ unsafe impl<'b> Pattern for &'b str {
     type Searcher<'a> = StrSearcher<'a, 'b>;
 
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(self: Self, haystack: &str[@h]) -> StrSearcher{s: s.h == h && s.front == 0 && s.back == str_len(h)}))]
     fn into_searcher(self, haystack: &str) -> StrSearcher<'_, 'b> {
         StrSearcher::new(haystack, self)
     }
 
     /// Checks whether the pattern matches at the front of the haystack.
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(self: &str[@n], haystack: &str[@h]) -> bool{r: r => str_is_char_boundary(h, str_len(n))}))]
+    #[cfg_attr(
+        flux,
+        flux::trusted(
+            reason = "Challenge 20, assumptions 1 and 3: `starts_with` compares bytes, and a valid UTF-8 prefix of a valid UTF-8 string ends on a boundary"
+        )
+    )]
     fn is_prefix_of(self, haystack: &str) -> bool {
         haystack.as_bytes().starts_with(self.as_bytes())
     }
 
     /// Checks whether the pattern matches anywhere in the haystack
     #[inline]
+    #[cfg_attr(flux, flux::trusted(reason = "Challenge 21 (substring search), out of scope"))]
     fn is_contained_in(self, haystack: &str) -> bool {
         if self.is_empty() {
             return true;
@@ -1084,6 +1329,13 @@ unsafe impl<'b> Pattern for &'b str {
 
     /// Checks whether the pattern matches at the back of the haystack.
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(self: &str[@n], haystack: &str[@h]) -> bool{r: r => str_is_char_boundary(h, str_len(h) - str_len(n))}))]
+    #[cfg_attr(
+        flux,
+        flux::trusted(
+            reason = "Challenge 20, assumptions 1 and 3: `ends_with` compares bytes, and a valid UTF-8 suffix of a valid UTF-8 string starts on a boundary"
+        )
+    )]
     fn is_suffix_of<'a>(self, haystack: &'a str) -> bool
     where
         Self::Searcher<'a>: ReverseSearcher<'a>,
@@ -1118,6 +1370,9 @@ unsafe impl<'b> Pattern for &'b str {
 
 #[derive(Clone, Debug)]
 /// Associated type for `<&str as Pattern>::Searcher<'a>`.
+// Substring search is Challenge 21: the type is opaque here and its methods are trusted to satisfy the trait contract.
+#[cfg_attr(flux, flux::opaque)]
+#[cfg_attr(flux, flux::refined_by(h: str, front: int, back: int))]
 pub struct StrSearcher<'a, 'b> {
     haystack: &'a str,
     needle: &'b str,
@@ -1152,7 +1407,9 @@ struct ByteNeedle {
     end: usize,
 }
 
+#[cfg_attr(flux, flux::trusted(reason = "Challenge 21 (substring search), out of scope"))]
 impl<'a, 'b> StrSearcher<'a, 'b> {
+    #[cfg_attr(flux, flux::spec(fn(haystack: &str[@h], needle: &str) -> StrSearcher{s: s.h == h && s.front == 0 && s.back == str_len(h)}))]
     fn new(haystack: &'a str, needle: &'b str) -> StrSearcher<'a, 'b> {
         if needle.is_empty() {
             StrSearcher {
@@ -1185,13 +1442,27 @@ impl<'a, 'b> StrSearcher<'a, 'b> {
     }
 }
 
+#[cfg_attr(flux, flux::assoc(fn haystack_of(s: StrSearcher) -> str { s.h }))]
+#[cfg_attr(flux, flux::assoc(fn front(s: StrSearcher) -> int { s.front }))]
+#[cfg_attr(flux, flux::assoc(fn back(s: StrSearcher) -> int { s.back }))]
+// Nothing is claimed: the two cursors of a `StrSearcher` are independent, and `Done` depends on more state.
+#[cfg_attr(flux, flux::assoc(fn exhausted(s: StrSearcher) -> bool { true }))]
+#[cfg_attr(flux, flux::assoc(fn inv(s: StrSearcher) -> bool { true }))]
+#[cfg_attr(flux, flux::trusted(reason = "Challenge 21 (substring search), out of scope"))]
 unsafe impl<'a, 'b> Searcher<'a> for StrSearcher<'a, 'b> {
     #[inline]
+    #[cfg_attr(flux, flux::spec(fn(&Self[@s]) -> &str[<Self as Searcher>::haystack_of(s)]))]
     fn haystack(&self) -> &'a str {
         self.haystack
     }
 
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), <Self as Searcher>::exhausted(new), r)}
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+    ))]
     fn next(&mut self) -> SearchStep {
         match self.searcher {
             StrSearcherImpl::Empty(ref mut searcher) => {
@@ -1259,6 +1530,12 @@ unsafe impl<'a, 'b> Searcher<'a> for StrSearcher<'a, 'b> {
     }
 
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> Option<(usize{a: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(old), <Self as Searcher>::front(new), a)}, usize{b: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::front(new), b)})>
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::front(old) <= <Self as Searcher>::front(new) && <Self as Searcher>::back(new) == <Self as Searcher>::back(old)
+    ))]
     fn next_match(&mut self) -> Option<(usize, usize)> {
         match self.searcher {
             StrSearcherImpl::Empty(..) => loop {
@@ -1307,8 +1584,15 @@ unsafe impl<'a, 'b> Searcher<'a> for StrSearcher<'a, 'b> {
     }
 }
 
+#[cfg_attr(flux, flux::trusted(reason = "Challenge 21 (substring search), out of scope"))]
 unsafe impl<'a, 'b> ReverseSearcher<'a> for StrSearcher<'a, 'b> {
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> SearchStep{r: step_ok(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), <Self as Searcher>::exhausted(new), r)}
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+    ))]
     fn next_back(&mut self) -> SearchStep {
         match self.searcher {
             StrSearcherImpl::Empty(ref mut searcher) => {
@@ -1368,6 +1652,12 @@ unsafe impl<'a, 'b> ReverseSearcher<'a> for StrSearcher<'a, 'b> {
     }
 
     #[inline]
+    #[cfg_attr(flux, flux::spec(
+        fn(self: &mut Self[@old]) -> Option<(usize{a: at(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), a)}, usize{b: between(<Self as Searcher>::haystack_of(old), <Self as Searcher>::back(new), <Self as Searcher>::back(old), b)})>
+        requires <Self as Searcher>::inv(old)
+        ensures self: Self[#new], <Self as Searcher>::inv(new) && <Self as Searcher>::haystack_of(new) == <Self as Searcher>::haystack_of(old)
+            && <Self as Searcher>::back(new) <= <Self as Searcher>::back(old) && <Self as Searcher>::front(new) == <Self as Searcher>::front(old)
+    ))]
     fn next_match_back(&mut self) -> Option<(usize, usize)> {
         match self.searcher {
             StrSearcherImpl::Empty(..) => loop {
@@ -1510,6 +1800,7 @@ struct TwoWaySearcher {
     for reverse search, chosen instead so that |v'| < period(x).
 
 */
+#[cfg_attr(flux, flux::trusted(reason = "Challenge 21 (substring search), out of scope"))]
 impl TwoWaySearcher {
     fn new(needle: &[u8], end: usize) -> TwoWaySearcher {
         let (crit_pos_false, period_false) = TwoWaySearcher::maximal_suffix(needle, false);
@@ -1948,6 +2239,7 @@ impl TwoWayStrategy for RejectAndMatch {
     all(target_arch = "aarch64", target_feature = "neon")
 ))]
 #[inline]
+#[cfg_attr(flux, flux::trusted(reason = "Challenge 21 (substring search), out of scope"))]
 fn simd_contains(needle: &str, haystack: &str) -> Option<bool> {
     let needle = needle.as_bytes();
     let haystack = haystack.as_bytes();
@@ -2083,6 +2375,7 @@ fn simd_contains(needle: &str, haystack: &str) -> Option<bool> {
 ))]
 #[inline]
 #[requires(x.len() == y.len())]
+#[cfg_attr(flux, flux::trusted(reason = "Challenge 21 (substring search), out of scope"))]
 unsafe fn small_slice_eq(x: &[u8], y: &[u8]) -> bool {
     debug_assert_eq!(x.len(), y.len());
     // This function is adapted from
@@ -2152,6 +2445,50 @@ unsafe fn small_slice_eq(x: &[u8], y: &[u8]) -> bool {
 pub mod verify {
     use super::*;
 
+    /// For every char and every haystack of its length, `into_searcher` caches the encoding of the needle (so
+    /// `EncodedNeedle::new` returns), and if the haystack has the cached bytes then `flux_recheck_match` returns. The
+    /// function only reads the bytes of the match.
+    #[kani::proof]
+    #[kani::unwind(6)]
+    pub fn check_flux_recheck_match_returns() {
+        let c: char = kani::any();
+        let bytes: [u8; 4] = kani::any();
+        if let Ok(haystack) = crate::str::from_utf8(&bytes[..c.len_utf8()]) {
+            let searcher = c.into_searcher(haystack);
+            let size = searcher.utf8_size();
+            assert!(searcher.needle == c && size == c.len_utf8());
+            assert!(flux_is_encoding(c, &searcher.utf8_encoded));
+            let cached = crate::str::from_utf8(&searcher.utf8_encoded[..size]);
+            assert!(cached.is_ok_and(|s| s.chars().next() == Some(c)));
+            if haystack.as_bytes() == &searcher.utf8_encoded[..size] {
+                flux_recheck_match(haystack, 0, c);
+            }
+        }
+    }
+
+    /// The body of `str::get_unchecked`, whose Flux contract is trusted: the result is the window `[start, end)` of the
+    /// string. The bodies have no loops and do not look at the bytes, so ASCII contents are enough.
+    #[kani::proof]
+    pub fn check_str_get_unchecked_ranges() {
+        const MAX_LEN: usize = 1000;
+        let bytes = [b'a'; MAX_LEN];
+        let (len, start, end): (usize, usize, usize) = kani::any();
+        kani::assume(start <= end && end <= len && len <= MAX_LEN);
+        // SAFETY: the bytes are ASCII and the range is in bounds
+        let (whole, part, tail, head) = unsafe {
+            let whole = crate::str::from_utf8_unchecked(bytes.get_unchecked(..len));
+            (
+                whole,
+                whole.get_unchecked(start..end),
+                whole.get_unchecked(start..),
+                whole.get_unchecked(..end),
+            )
+        };
+        assert!(part.len() == end - start && part.as_ptr() == whole.as_ptr().wrapping_add(start));
+        assert!(tail.len() == len - start && tail.as_ptr() == whole.as_ptr().wrapping_add(start));
+        assert!(head.len() == end && head.as_ptr() == whole.as_ptr());
+    }
+
     #[cfg(all(kani, target_arch = "x86_64"))] // only called on x86
     #[kani::proof]
     #[kani::unwind(4)]
@@ -2187,4 +2524,146 @@ pub mod verify {
             true
         );
     }
+}
+
+#[cfg(flux)]
+#[flux::defs {
+    use crate::flux_info::{
+        char_len_utf8, lead_width, is_cont_byte, str_base, str_byte, str_is_char_boundary, str_len, str_off,
+    };
+
+    // `x` is a char boundary, equal to the cursor `p` or between the cursors `lo` and `hi`.
+    fn at(h: str, p: int, x: int) -> bool { str_is_char_boundary(h, x) && x == p }
+    fn between(h: str, lo: int, hi: int, x: int) -> bool { str_is_char_boundary(h, x) && lo <= x && x <= hi }
+    // One step covers exactly what the cursor moved over, so consecutive steps are adjacent and do not overlap. `Done`
+    // does not move the cursor, and is returned only if nothing is left (`done`).
+    fn step_ok(h: str, lo: int, hi: int, done: bool, r: SearchStep) -> bool {
+        if r.tag == 0 { lo == hi && done } else { at(h, lo, r.a) && at(h, hi, r.b) }
+    }
+
+    local qualifier SameStr(h1: str, h2: str) { h1 == h2 }
+    local qualifier LeStrLen(x: int, h: str) { x <= str_len(h) }
+    local qualifier CharBnd(h: str, x: int) { str_is_char_boundary(h, x) }
+}]
+const _: () = ();
+
+/// Definition of `str_byte`: byte `i` of `h`.
+#[cfg(any(flux, kani))]
+#[cfg_attr(
+    flux,
+    flux::trusted(reason = "model of str: `str_byte(h, i)` is the name of `h.as_bytes()[i]`")
+)]
+#[cfg_attr(flux, flux::spec(fn(&str[@h], usize[@i]) -> u8[str_byte(h, i)] requires i < str_len(h)))]
+fn flux_byte_at(h: &str, i: usize) -> u8 {
+    h.as_bytes()[i]
+}
+
+/// Local structure of valid UTF-8 (RFC 3629): a lead byte of width `w` starts a code point of exactly `w` bytes.
+#[cfg(any(flux, kani))]
+#[cfg_attr(flux, flux::trusted(reason = "Challenge 20, assumption 3: the haystack is valid UTF-8"))]
+#[cfg_attr(flux, flux::spec(fn(&str[@h], usize[@i]) requires i < str_len(h) ensures
+    1 <= lead_width(str_byte(h, i)) => str_is_char_boundary(h, i + lead_width(str_byte(h, i)))))]
+fn flux_utf8_code_point(_h: &str, _i: usize) {}
+
+/// Whether `bytes` starts with the UTF-8 encoding of `c`.
+#[cfg(any(flux, kani))]
+fn flux_is_encoding(c: char, bytes: &[u8; 4]) -> bool {
+    let code = c as u32;
+    let [b0, b1, b2, b3] = [bytes[0] as u32, bytes[1] as u32, bytes[2] as u32, bytes[3] as u32];
+    let (c1, c2, c3) = (128 + code % 64, 128 + code / 64 % 64, 128 + code / 4096 % 64);
+    match c.len_utf8() {
+        1 => b0 == code,
+        2 => b0 == 192 + code / 64 && b1 == c1,
+        3 => b0 == 224 + code / 4096 && b1 == c2 && b2 == c1,
+        _ => b0 == 240 + code / 262144 && b1 == c3 && b2 == c2 && b3 == c1,
+    }
+}
+
+/// The type of `CharSearcher::utf8_encoded` under `cfg(flux)`.
+#[cfg(flux)]
+mod flux_needle {
+    use crate::ops::Deref;
+
+    /// Four bytes that start with the encoding of the char `needle`, the index of the type.
+    ///
+    /// The fields are private to this module, `new` checks the bytes, and nothing here gives mutable access to them. So
+    /// the property holds for every value, and Flux proves that every method of `CharSearcher` keeps a value whose index
+    /// is its own `needle`. The call to `new` in `into_searcher` can be erased from the shipped code because it always
+    /// returns there (Kani harness `check_flux_recheck_match_returns`).
+    #[derive(Debug)]
+    #[flux::refined_by(needle: char)]
+    pub(super) struct EncodedNeedle {
+        #[flux::field(char[needle])]
+        needle: char,
+        bytes: [u8; 4],
+    }
+
+    impl EncodedNeedle {
+        #[flux::spec(fn(char[@c], [u8; 4]) -> EncodedNeedle[c])]
+        pub(super) fn new(needle: char, bytes: [u8; 4]) -> Self {
+            if !super::flux_is_encoding(needle, &bytes) {
+                crate::intrinsics::abort_immediate();
+            }
+            EncodedNeedle { needle, bytes }
+        }
+    }
+
+    impl Clone for EncodedNeedle {
+        #[flux::spec(fn(&EncodedNeedle[@s]) -> EncodedNeedle[s])]
+        fn clone(&self) -> Self {
+            EncodedNeedle { needle: self.needle, bytes: self.bytes }
+        }
+    }
+
+    impl Deref for EncodedNeedle {
+        type Target = [u8; 4];
+        fn deref(&self) -> &[u8; 4] {
+            &self.bytes
+        }
+    }
+}
+
+/// Checks that the UTF-8 encoding of `c` is at `h[a..]`, and does not return otherwise.
+///
+/// Flux proves this contract from the body: it holds for every argument, whatever the caller did. `next_match` and
+/// `next_match_back` call it (only under `cfg(flux)`) right after `slice == &self.utf8_encoded[..size]` returned true,
+/// because Flux tracks the length of a `[u8]` but not its contents. The call can be erased from the shipped code because
+/// it always returns there: `utf8_encoded[..size]` is the encoding of `needle` (`flux_needle::EncodedNeedle`), and the
+/// Kani harness `check_flux_recheck_match_returns` proves that then the function returns.
+#[cfg(any(flux, kani))]
+#[cfg_attr(flux, flux::spec(fn(&str[@h], usize[@a], char[@c]) ensures
+    str_is_char_boundary(h, a) && str_is_char_boundary(h, a + char_len_utf8(c))
+    && (2 <= char_len_utf8(c) => !str_is_char_boundary(h, a + 1))
+    && (3 <= char_len_utf8(c) => !str_is_char_boundary(h, a + 2))
+    && (4 <= char_len_utf8(c) => !str_is_char_boundary(h, a + 3))))]
+fn flux_recheck_match(h: &str, a: usize, c: char) {
+    let size = c.len_utf8();
+    if h.len() < size || h.len() - size < a {
+        crate::intrinsics::abort_immediate();
+    }
+    let code = c as u32;
+    let first = flux_byte_at(h, a) as u32;
+    if size == 1 {
+        if first != code {
+            crate::intrinsics::abort_immediate();
+        }
+    } else if size == 2 {
+        if first != 192 + code / 64 || flux_byte_at(h, a + 1) as u32 != 128 + code % 64 {
+            crate::intrinsics::abort_immediate();
+        }
+    } else if size == 3 {
+        if first != 224 + code / 4096
+            || flux_byte_at(h, a + 1) as u32 != 128 + code / 64 % 64
+            || flux_byte_at(h, a + 2) as u32 != 128 + code % 64
+        {
+            crate::intrinsics::abort_immediate();
+        }
+    } else if first != 240 + code / 262144
+        || flux_byte_at(h, a + 1) as u32 != 128 + code / 4096 % 64
+        || flux_byte_at(h, a + 2) as u32 != 128 + code / 64 % 64
+        || flux_byte_at(h, a + 3) as u32 != 128 + code % 64
+    {
+        crate::intrinsics::abort_immediate();
+    }
+    flux_utf8_code_point(h, a);
 }

@@ -1,8 +1,10 @@
 //! This file contains auxiliary definitions for Flux
 
 
+use crate::clone;
 use crate::hash;
 use crate::num;
+use crate::str;
 use crate::time;
 
 
@@ -58,6 +60,39 @@ use crate::time;
         (is_ascii_uppercase(x) && y == 32) => [|](x, y) == x + 32
     }
 
+    // ---- Byte-level model of `&str` ----
+    // Every `&str` is the window `[str_off(s), str_off(s) + str_len(s))` of a base buffer `str_base(s)`. Its bytes
+    // are an uninterpreted function of the base and the absolute index, so a sub-string shares the bytes of its parent.
+    // The index of a `&str` names that window, not the text: no spec of this crate derives `s == t` from equal contents
+    // (`flux-alloc`, which `core` does not use, reads the index of a `String` as its text: do not mix the two).
+    fn str_len(s: str) -> int;
+    fn str_base(s: str) -> str;
+    fn str_off(s: str) -> int;
+    fn base_byte(b: str, i: int) -> int;
+    fn str_byte(s: str, i: int) -> int { base_byte(str_base(s), str_off(s) + i) }
+
+    fn is_cont_byte(b: int) -> bool { 128 <= b && b < 192 }
+
+    // Number of bytes of the code point that a lead byte starts, 0 for a continuation byte. Only for bytes of valid UTF-8.
+    fn lead_width(b: int) -> int {
+        if 0 <= b && b < 128 { 1 }
+        else if 192 <= b && b < 224 { 2 }
+        else if 224 <= b && b < 240 { 3 }
+        else if 240 <= b && b < 248 { 4 }
+        else { 0 }
+    }
+
+    // `i` is a char boundary of the window `[o, o + l)` of `b`: the same definition as `str::is_char_boundary`.
+    fn win_bnd(b: str, o: int, l: int, i: int) -> bool {
+        0 <= i && i <= l && (i == 0 || i == l || !is_cont_byte(base_byte(b, o + i)))
+    }
+    fn str_is_char_boundary(s: str, i: int) -> bool { win_bnd(str_base(s), str_off(s), str_len(s), i) }
+
+    fn code_len_utf8(n: int) -> int {
+        if n < 128 { 1 } else if n < 2048 { 2 } else if n < 65536 { 3 } else { 4 }
+    }
+    fn char_len_utf8(c: char) -> int { code_len_utf8(cast(c)) }
+
 }]
 #[flux::specs {
     mod hash {
@@ -96,6 +131,34 @@ use crate::time;
             // type Flux actually reasons about is declared here instead.
             impl Nanoseconds {
                 fn new_unchecked(val: u32{0 <= val && val <= 999999999}) -> Self[{val: val}];
+            }
+        }
+    }
+
+    mod clone {
+        impl clone::Clone for char {
+            fn clone(self: &char[@x]) -> char[x];
+        }
+        impl clone::Clone for u8 {
+            fn clone(self: &u8[@x]) -> u8[x];
+        }
+        impl clone::Clone for usize {
+            fn clone(self: &usize[@x]) -> usize[x];
+        }
+    }
+
+    mod str {
+        mod iter {
+            impl clone::Clone for Chars {
+                fn clone(self: &Chars[@x]) -> Chars[x];
+            }
+            impl clone::Clone for CharIndices {
+                fn clone(self: &CharIndices[@x]) -> CharIndices[x];
+            }
+        }
+        mod pattern {
+            impl clone::Clone for CharSearcher {
+                fn clone(self: &CharSearcher[@x]) -> CharSearcher[x];
             }
         }
     }

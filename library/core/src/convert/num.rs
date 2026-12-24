@@ -763,6 +763,7 @@ mod verify {
             }
 
             #[kani::proof]
+            #[kani::stub(<crate::str::pattern::CharSearcher as crate::str::pattern::Searcher>::next_match, crate::str::pattern::verify::never_runs)]
             pub fn $harness_out_of_range() {
                 // Fail loudly if an infallible conversion is placed in the fallible list,
                 // which would make `kani::any_where` unsatisfiable and the proof vacuous.
